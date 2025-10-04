@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Professional Quiz Collection - Instant Cloud Edition</title>
+    <!-- Load Tailwind CSS CDN for modern, responsive styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase SDK Imports for Cloud Services -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"; import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"; import { getFirestore,
+        collection, query, limit, orderBy, addDoc, onSnapshot, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js"; // Expose Firebase components globally for the QuizApp class to use window.firebaseImports
+        = { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, getFirestore, collection, query, limit, orderBy, addDoc, onSnapshot, serverTimestamp, getDocs }; // IMMEDIATE EXECUTION: If the app object exists, start
+        Firebase initialization right away if (window.app) { window.app.initFirebase(); }
+    </script>
+    <style>
+        /* Custom styles to enhance the app-like feel with more color */
+        
+         :root {
+            --google-blue: #4285F4;
+            --google-green: #34A853;
+            --google-red: #EA4335;
+            --google-yellow: #FBBC05;
+            --indigo-accent: #6366f1;
+        }
+        
+        body {
+            /* Impressive, colorful gradient background */
+            background: linear-gradient(135deg, #f0f4ff, #e9e6ff);
+            font-family: 'Inter', sans-serif;
+        }
+        
+        .app-container {
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 1rem;
+        }
+        
+        .card {
+            background-color: white;
+            border-radius: 20px;
+            /* Slightly larger radius */
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.15);
+            /* Stronger shadow */
+            width: 100%;
+            max-width: 768px;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary {
+            background-color: var(--indigo-accent);
+            transition: background-color 0.15s;
+        }
+        
+        .btn-primary:hover:not(:disabled) {
+            background-color: #4f46e5;
+            /* Darker indigo */
+        }
+        
+        .category-item {
+            cursor: pointer;
+            transition: transform 0.15s, box-shadow 0.2s;
+        }
+        
+        .category-item:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 20px rgba(99, 102, 241, 0.3);
+            /* Colorful shadow on hover */
+        }
+        
+        .option-btn:disabled {
+            cursor: default;
+        }
+        
+        .option-btn.correct {
+            background-color: var(--google-green) !important;
+            color: white !important;
+            border-color: var(--google-green) !important;
+            box-shadow: 0 0 10px var(--google-green);
+        }
+        
+        .option-btn.incorrect {
+            background-color: var(--google-red) !important;
+            color: white !important;
+            border-color: var(--google-red) !important;
+            box-shadow: 0 0 10px var(--google-red);
+        }
+        /* Custom progress bar for the timer */
+        
+        #timer-bar {
+            height: 10px;
+            /* Thicker bar */
+            background-color: var(--google-green);
+            transition: width 1s linear;
+            border-radius: 5px;
+        }
+        /* Gradient for the final score title */
+        
+        .text-gradient {
+            background-image: linear-gradient(45deg, #1d4ed8, #9333ea);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-fill-color: transparent;
+        }
+        
+        .leaderboard-item-current {
+            background-color: #fef3c7;
+            /* Light yellow */
+            border: 2px solid #f59e0b;
+            /* Amber border */
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.4);
+        }
+    </style>
+</head>
+
+<body class="bg-gradient-to-br from-indigo-50 to-purple-50">
+
+    <div class="app-container">
+        <div class="card p-6 md:p-10">
+
+            <!-- Global Header -->
+            <header class="mb-6">
+                <h1 class="text-3xl md:text-4xl font-extrabold text-gray-800 flex items-center">
+                    <svg class="w-9 h-9 mr-3 text-indigo-600" fill="currentColor" viewBox="0 0 20 20"><path d="M10 2a8 8 0 100 16 8 8 0 000-16zM8.59 13.05l-3.05-3.05a1 1 0 011.42-1.42L9 11.17l4.04-4.04a1 1 0 011.42 1.42l-4.7 4.7a1 1 0 01-1.42 0z"/></svg>                    Quiz Hub
+                </h1>
+                <p class="text-gray-500 mt-1">Select a challenge and compete on the global leaderboard.</p>
+                <div class="flex items-center justify-between mt-3 flex-wrap">
+                    <button id="back-btn" class="text-sm text-indigo-600 hover:text-indigo-800 transition-colors hidden font-semibold" onclick="app.showScreen('home')">← Back to Categories</button>
+
+                    <!-- USER INFO & COPY UTILITY (Improved UX) -->
+                    <div id="user-info-container" class="flex items-center space-x-2 relative mt-2 sm:mt-0">
+                        <!-- Cloud Status Badge -->
+                        <span id="cloud-status-badge" class="px-2 py-0.5 text-xs font-semibold rounded-full bg-yellow-100 text-yellow-800">
+                            Connecting...
+                        </span>
+
+                        <p id="user-info-text" class="text-xs font-mono bg-gray-100 px-3 py-1 rounded-full text-gray-600 truncate max-w-[150px] sm:max-w-full cursor-help" title="Your unique ID for leaderboards. Click the icon to copy.">
+                            Local User
+                        </p>
+                        <button id="copy-id-btn" class="text-gray-400 hover:text-indigo-600 transition-colors hidden" onclick="app.copyUserId()" title="Copy User ID">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3"></path></svg>
+                        </button>
+                        <span id="copy-message" class="text-xs font-semibold text-green-600 absolute right-0 -bottom-6 opacity-0 transition-opacity">Copied!</span>
+                    </div>
+
+                </div>
+            </header>
+
+            <!-- 1. Home / Category Selection Screen -->
+            <div id="home-screen" class="screen">
+                <!-- Removed large loading indicator to achieve instant visual load -->
+                <div id="category-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    <!-- Categories injected here instantly by JavaScript -->
+                </div>
+            </div>
+
+            <!-- 2. Quiz Game Screen -->
+            <div id="quiz-screen" class="screen hidden">
+                <div class="mb-4">
+                    <h2 id="quiz-title" class="text-2xl font-semibold mb-2 text-gray-700"></h2>
+                    <p class="text-sm text-gray-500 mb-2 flex justify-between items-center">
+                        <span id="question-counter" class="font-medium text-gray-600"></span>
+                        <span id="score-display" class="font-extrabold text-indigo-600 text-lg">Score: 0</span>
+                    </p>
+                    <div id="timer-bar-container" class="w-full bg-gray-200 rounded-full shadow-inner">
+                        <div id="timer-bar" style="width: 100%;"></div>
+                    </div>
+                </div>
+
+                <div class="p-5 bg-white ring-2 ring-indigo-100 rounded-xl mb-6 shadow-md">
+                    <p id="question-text" class="text-xl font-bold text-gray-900"></p>
+                </div>
+
+                <div class="grid grid-cols-1 gap-4" id="options-container">
+                    <!-- Options injected here -->
+                </div>
+
+                <button id="next-btn" class="w-full mt-8 py-3 text-white font-bold rounded-xl btn-primary shadow-lg hover:shadow-xl opacity-0 pointer-events-none" disabled>
+                    Next Question →
+                </button>
+            </div>
+
+            <!-- 3. Results Screen -->
+            <div id="results-screen" class="screen hidden text-center p-6">
+                <h2 class="text-4xl md:text-5xl font-extrabold mb-4">
+                    <span class="text-gradient">Quiz Complete! 🏆</span>
+                </h2>
+                <div class="space-y-3 mb-8">
+                    <p id="final-score" class="text-2xl text-gray-800 font-semibold"></p>
+                    <p id="high-score" class="text-xl text-green-600 font-extrabold border-t pt-3 mt-3 border-dashed border-gray-200"></p>
+                </div>
+
+                <!-- Leaderboard Section -->
+                <div class="text-left">
+                    <h3 class="text-xl font-bold text-gray-700 mb-4 border-b pb-2">Global Leaderboard (Top 5)</h3>
+                    <div id="leaderboard-container" class="space-y-3">
+                        <p class="text-gray-500 text-sm">Fetching scores...</p>
+                    </div>
+                </div>
+
+                <button id="restart-btn" class="w-full mt-8 py-3 text-white font-bold rounded-xl bg-green-500 hover:bg-green-600 transition-colors shadow-md hover:shadow-lg" onclick="app.restartQuiz()">
+                    Try Again
+                </button>
+                <button class="w-full mt-4 py-3 text-indigo-600 font-bold rounded-xl border-2 border-indigo-600 hover:bg-indigo-50 transition-colors" onclick="app.showScreen('home')">
+                    Go Home
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // JAVASCRIPT LOGIC - Professional Infrastructure (OOP + SPA + Firebase)
+        // =========================================================================
+
+        // 1. DATA INFRASTRUCTURE (The "Model")
+        const TIME_PER_QUESTION = 15; // seconds
+
+        // Global variables for Firebase access
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        const QUIZ_COLLECTION = {
+            'js-fundamentals': {
+                title: "JavaScript Fundamentals",
+                icon: "💻",
+                description: "Test your core knowledge of JS syntax, types, and functions.",
+                questions: [{
+                    q: "What is the purpose of the 'use strict' directive?",
+                    o: ["Enforces stricter parsing and error handling", "Enables debugging", "Speeds up code execution", "Converts code to TypeScript"],
+                    a: "Enforces stricter parsing and error handling"
+                }, {
+                    q: "Which method is used to add an element to the end of an array?",
+                    o: ["push()", "shift()", "pop()", "unshift()"],
+                    a: "push()"
+                }, {
+                    q: "What does 'NaN' stand for?",
+                    o: ["Not a Number", "New Action", "Null or None", "Negative Alignment"],
+                    a: "Not a Number"
+                }, {
+                    q: "What is a closure?",
+                    o: ["A function bundled with its lexical environment", "A function inside an object", "A method to close a window", "A security patch"],
+                    a: "A function bundled with its lexical environment"
+                }, ]
+            },
+            'web-performance': {
+                title: "Web Performance & Core Vitals",
+                icon: "⚡",
+                description: "Focus on speed, Core Web Vitals, and optimization techniques.",
+                questions: [{
+                    q: "Which metric measures the time it takes for the largest content element to become visible?",
+                    o: ["LCP", "TTFB", "FID", "CLS"],
+                    a: "LCP"
+                }, {
+                    q: "What causes Cumulative Layout Shift (CLS)?",
+                    o: ["Unexpected movement of page elements", "Slow server response", "Unstable server connection", "Too much CSS"],
+                    a: "Unexpected movement of page elements"
+                }, {
+                    q: "How can you optimize image loading for better performance?",
+                    o: ["Using lazy loading for off-screen images", "Using Base64 encoding", "Using inline SVGs", "Disabling image compression"],
+                    a: "Using lazy loading for off-screen images"
+                }, ]
+            },
+            'css-layout': {
+                title: "Advanced CSS & Layout",
+                icon: "🎨",
+                description: "In-depth questions on Flexbox, Grid, and modern CSS features.",
+                questions: [{
+                    q: "In Flexbox, which property controls the main axis?",
+                    o: ["flex-direction", "align-items", "justify-content", "align-content"],
+                    a: "flex-direction"
+                }, {
+                    q: "How do you define a grid area in CSS Grid?",
+                    o: ["grid-template-areas", "grid-areas", "grid-template", "area-layout"],
+                    a: "grid-template-areas"
+                }, {
+                    q: "What is the 'C' in CSS?",
+                    o: ["Cascading", "Client", "Compiled", "Core"],
+                    a: "Cascading"
+                }, ]
+            },
+            'data-structures': {
+                title: "Data Structures & Algorithms",
+                icon: "📊",
+                description: "Basic computer science principles for efficient code.",
+                questions: [{
+                    q: "Which structure is LIFO (Last-In, First-Out)?",
+                    o: ["Stack", "Queue", "Heap", "Tree"],
+                    a: "Stack"
+                }, {
+                    q: "What is the time complexity of a binary search?",
+                    o: ["O(log n)", "O(n)", "O(n^2)", "O(1)"],
+                    a: "O(log n)"
+                }, {
+                    q: "What is the primary use case for a Hash Map (Dictionary)?",
+                    o: ["Fast lookups and insertions (O(1) average)", "Sequential storage", "Keeping elements sorted", "Traversing linked nodes"],
+                    a: "Fast lookups and insertions (O(1) average)"
+                }, ]
+            },
+            'http-protocol': {
+                title: "HTTP & Networking",
+                icon: "🌐",
+                description: "Questions on HTTP methods, status codes, and security.",
+                questions: [{
+                    q: "Which HTTP status code signifies 'Not Found'?",
+                    o: ["404", "200", "301", "500"],
+                    a: "404"
+                }, {
+                    q: "What is the purpose of the OPTIONS HTTP method?",
+                    o: ["To describe the communication options for the target resource", "To request data", "To modify data", "To delete data"],
+                    a: "To describe the communication options for the target resource"
+                }, {
+                    q: "What is CORS?",
+                    o: ["Cross-Origin Resource Sharing", "Client-Origin Request System", "Centralized Operating Route Selector", "Cascading Object Relational System"],
+                    a: "Cross-Origin Resource Sharing"
+                }, ]
+            },
+            'testing-quality': {
+                title: "Software Testing & Quality",
+                icon: "🧪",
+                description: "Unit testing, integration testing, and software quality assurance.",
+                questions: [{
+                    q: "Which type of test verifies that different parts of the application work together?",
+                    o: ["Integration Test", "Unit Test", "End-to-End Test", "Smoke Test"],
+                    a: "Integration Test"
+                }, {
+                    q: "What is the main goal of Unit Testing?",
+                    o: ["To isolate and verify small, independent code units", "To verify user flows", "To test server load", "To check deployment stability"],
+                    a: "To isolate and verify small, independent code units"
+                }, {
+                    q: "What is 'mocking' in testing?",
+                    o: ["Substituting dependencies with fake objects that simulate real behavior", "Creating fun test names", "Deleting test data", "Writing tests that always fail"],
+                    a: "Substituting dependencies with fake objects that simulate real behavior"
+                }, ]
+            },
+            'linux-commands': {
+                title: "Linux & Terminal Basics",
+                icon: "🐧",
+                description: "Basic command-line operations and file management.",
+                questions: [{
+                    q: "What command is used to display the current working directory?",
+                    o: ["pwd", "ls", "cd", "grep"],
+                    a: "pwd"
+                }, {
+                    q: "How do you change file permissions in Linux?",
+                    o: ["chmod", "change", "perm", "setperm"],
+                    a: "chmod"
+                }, {
+                    q: "Which command is used to view the contents of a file without opening an editor?",
+                    o: ["cat", "edit", "view", "open"],
+                    a: "cat"
+                }, ]
+            },
+            'git-version': {
+                title: "Git & Version Control",
+                icon: "🌳",
+                description: "Branching, committing, and remote repository commands.",
+                questions: [{
+                    q: "What command is used to rewind commits and discard changes?",
+                    o: ["git reset", "git merge", "git push", "git checkout"],
+                    a: "git reset"
+                }, {
+                    q: "What is the difference between `git pull` and `git fetch`?",
+                    o: ["`fetch` only downloads, `pull` downloads and merges", "`pull` only downloads, `fetch` downloads and merges", "They are identical", "`fetch` is deprecated"],
+                    a: "`fetch` only downloads, `pull` downloads and merges"
+                }, {
+                    q: "What is a 'detached HEAD' state?",
+                    o: ["When you check out a specific commit hash instead of a branch name", "When no branch is active", "When the remote repository is deleted", "An error in the Git installation"],
+                    a: "When you check out a specific commit hash instead of a branch name"
+                }, ]
+            },
+            'security-basics': {
+                title: "Security Fundamentals",
+                icon: "🔒",
+                description: "Common web security threats and mitigation techniques.",
+                questions: [{
+                    q: "What does XSS stand for?",
+                    o: ["Cross-Site Scripting", "XML Style Sheets", "External Style Syntax", "eXtended Security System"],
+                    a: "Cross-Site Scripting"
+                }, {
+                    q: "Which HTTP header helps prevent Clickjacking attacks?",
+                    o: ["X-Frame-Options", "Content-Type", "Cache-Control", "Content-Length"],
+                    a: "X-Frame-Options"
+                }, {
+                    q: "What is SQL Injection?",
+                    o: ["Inserting malicious SQL code into input fields to compromise the database", "Injecting CSS into a database", "A method for caching SQL queries", "A faster way to write SQL"],
+                    a: "Inserting malicious SQL code into input fields to compromise the database"
+                }, ]
+            },
+            'cloud-computing': {
+                title: "Cloud & Distributed Systems",
+                icon: "☁️",
+                description: "Basics of cloud infrastructure and computing concepts.",
+                questions: [{
+                    q: "What does 'IaaS' stand for?",
+                    o: ["Infrastructure as a Service", "Internet as a Service", "Integration as a System", "Internal Application System"],
+                    a: "Infrastructure as a Service"
+                }, {
+                    q: "Which cloud service model gives the user the most control over the OS?",
+                    o: ["IaaS", "SaaS", "PaaS", "FaaS"],
+                    a: "IaaS"
+                }, {
+                    q: "What is a microservice architecture?",
+                    o: ["An application structured as a collection of smaller, independent services", "An application deployed as one large, monolithic unit", "A serverless computing model", "A physical data center setup"],
+                    a: "An application structured as a collection of smaller, independent services"
+                }, ]
+            },
+            'typescript-intro': {
+                title: "TypeScript Introduction",
+                icon: "🔷",
+                description: "Testing knowledge of static typing and interfaces.",
+                questions: [{
+                    q: "TypeScript is a superset of which language?",
+                    o: ["JavaScript", "C++", "Python", "Java"],
+                    a: "JavaScript"
+                }, {
+                    q: "What keyword is used to define a custom type structure in TypeScript?",
+                    o: ["interface", "class", "struct", "object"],
+                    a: "interface"
+                }, {
+                    q: "What is the main benefit of using TypeScript?",
+                    o: ["Static type checking at compile time", "Faster execution speed", "Enforces runtime checks", "Automatically manages memory"],
+                    a: "Static type checking at compile time"
+                }, ]
+            },
+            'api-design': {
+                title: "RESTful API Design",
+                icon: "🔗",
+                description: "Principles of REST, idempotency, and resource modeling.",
+                questions: [{
+                    q: "Which HTTP method is idempotent?",
+                    o: ["PUT", "POST", "PATCH", "HEAD"],
+                    a: "PUT"
+                }, {
+                    q: "What does REST stand for?",
+                    o: ["Representational State Transfer", "Resource Endpoint Standard Type", "Robust External Service Toolkit", "Relational Entity State Transition"],
+                    a: "Representational State Transfer"
+                }, {
+                    q: "Which method is typically used to create a new resource on the server?",
+                    o: ["POST", "GET", "PUT", "DELETE"],
+                    a: "POST"
+                }, ]
+            }
+        };
+
+
+        // 2. STATE MANAGEMENT (The "Controller" - Central Class)
+        class QuizApp {
+            constructor(data) {
+                this.QUIZ_DATA_COLLECTION = data;
+                this.currentQuizId = null;
+                this.currentQuestions = [];
+                this.currentQuestionIndex = 0;
+                this.score = 0;
+                this.timerInterval = null;
+
+                // Firebase properties
+                this.db = null;
+                this.auth = null;
+                this.userId = null;
+                this.isAuthReady = false;
+
+                // Bind methods
+                this.init = this.init.bind(this);
+            }
+
+            // Initializes Firebase and authenticates the user in the background
+            async initFirebase() {
+                // Check if imports are available
+                if (!window.firebaseImports) {
+                    // Try again in 100ms if modules haven't loaded yet
+                    setTimeout(() => this.initFirebase(), 100);
+                    return;
+                }
+
+                const {
+                    initializeApp,
+                    getAuth,
+                    signInAnonymously,
+                    signInWithCustomToken,
+                    getFirestore,
+                    onAuthStateChanged
+                } = window.firebaseImports;
+                const statusBadge = document.getElementById('cloud-status-badge');
+
+                try {
+                    const app = initializeApp(firebaseConfig);
+                    this.db = getFirestore(app);
+                    this.auth = getAuth(app);
+
+                    // Use onAuthStateChanged for robust authentication handling
+                    onAuthStateChanged(this.auth, async(user) => {
+                        if (user) {
+                            this.userId = user.uid;
+                        } else {
+                            // Sign in if no user is found
+                            if (initialAuthToken) {
+                                await signInWithCustomToken(this.auth, initialAuthToken);
+                            } else {
+                                const anonymousUser = await signInAnonymously(this.auth);
+                                this.userId = anonymousUser.user.uid;
+                            }
+                        }
+
+                        // Auth is ready - update status and UI elements
+                        this.isAuthReady = true;
+
+                        // Update User Info display with truncated ID
+                        document.getElementById('user-info-text').textContent = `User ID: ${this.userId.substring(0, 8)}...`;
+                        document.getElementById('copy-id-btn').classList.remove('hidden');
+
+                        // Update the cloud status badge (Success)
+                        statusBadge.textContent = "Connected";
+                        statusBadge.classList.remove('bg-yellow-100', 'text-yellow-800');
+                        statusBadge.classList.add('bg-green-100', 'text-green-800');
+
+                    });
+                } catch (error) {
+                    console.error("Firebase initialization or authentication failed:", error);
+                    document.getElementById('user-info-text').textContent = `Local User (Offline)`;
+
+                    // Update the cloud status badge (Failure)
+                    statusBadge.textContent = "Offline";
+                    statusBadge.classList.remove('bg-yellow-100', 'text-yellow-800');
+                    statusBadge.classList.add('bg-red-100', 'text-red-800');
+
+                    this.isAuthReady = false;
+                }
+            }
+
+            // UX Improvement: Copies the full User ID to the clipboard
+            copyUserId() {
+                if (!this.userId) return;
+
+                const tempInput = document.createElement('textarea');
+                tempInput.value = this.userId;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+
+                try {
+                    document.execCommand('copy');
+                    const copyMsg = document.getElementById('copy-message');
+                    copyMsg.classList.remove('opacity-0');
+                    setTimeout(() => {
+                        copyMsg.classList.add('opacity-0');
+                    }, 1500);
+                } catch (err) {
+                    console.error('Failed to copy text: ', err);
+                }
+                document.body.removeChild(tempInput);
+            }
+
+            // Utility function for array shuffling (Fisher-Yates)
+            shuffleArray(array) {
+                for (let i = array.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [array[i], array[j]] = [array[j], array[i]];
+                }
+                return array;
+            }
+
+            // Core Method: Controls which screen is visible
+            showScreen(screenId) {
+                document.querySelectorAll('.screen').forEach(screen => {
+                    screen.classList.add('hidden');
+                });
+                document.getElementById(`${screenId}-screen`).classList.remove('hidden');
+
+                // Toggle back button visibility
+                const backBtn = document.getElementById('back-btn');
+                if (screenId === 'home') {
+                    backBtn.classList.add('hidden');
+                } else {
+                    backBtn.classList.remove('hidden');
+                }
+            }
+
+            // Starts a new quiz instance
+            startQuiz(quizId) {
+                this.currentQuizId = quizId;
+                const quiz = this.QUIZ_DATA_COLLECTION[quizId];
+
+                // Deep copy and shuffle questions for the new game
+                this.currentQuestions = this.shuffleArray([...quiz.questions]);
+                this.currentQuestionIndex = 0;
+                this.score = 0;
+
+                // Update Quiz Screen Title
+                document.getElementById('quiz-title').textContent = quiz.title;
+                document.getElementById('score-display').textContent = `Score: 0`;
+
+                this.showScreen('quiz');
+                this.renderQuestion();
+            }
+
+            // Renders the current question and options
+            renderQuestion() {
+                this.stopTimer();
+                const questionCount = this.currentQuestions.length;
+
+                if (this.currentQuestionIndex >= questionCount) {
+                    this.showResults();
+                    return;
+                }
+
+                const currentQuestion = this.currentQuestions[this.currentQuestionIndex];
+                const optionsContainer = document.getElementById('options-container');
+                const nextBtn = document.getElementById('next-btn');
+
+                document.getElementById('question-counter').textContent = `Question ${this.currentQuestionIndex + 1} of ${questionCount}`;
+                document.getElementById('question-text').textContent = currentQuestion.q;
+
+                optionsContainer.innerHTML = '';
+                nextBtn.classList.add('opacity-0', 'pointer-events-none');
+                nextBtn.disabled = true;
+
+                // Shuffle options for better engagement
+                const shuffledOptions = this.shuffleArray([...currentQuestion.o]);
+
+                shuffledOptions.forEach(option => {
+                    const button = document.createElement('button');
+                    button.textContent = option;
+                    button.classList.add('option-btn', 'w-full', 'py-3', 'px-4', 'bg-gray-100', 'text-gray-700', 'font-medium', 'rounded-xl', 'border-2', 'border-gray-200', 'text-left', 'hover:bg-indigo-50', 'hover:border-indigo-400', 'transition-all', 'shadow-sm');
+
+                    // Closure to handle the click event
+                    button.onclick = () => this.handleAnswer(button, option, currentQuestion.a);
+                    optionsContainer.appendChild(button);
+                });
+
+                this.startTimer(TIME_PER_QUESTION);
+            }
+
+            // Handles user selecting an answer
+            handleAnswer(clickedButton, selectedOption, correctAnswer) {
+                this.stopTimer();
+                const optionsContainer = document.getElementById('options-container');
+                const nextBtn = document.getElementById('next-btn');
+
+                // 1. Disable all buttons
+                optionsContainer.querySelectorAll('.option-btn').forEach(btn => btn.disabled = true);
+
+                // 2. Check answer and update score
+                const isCorrect = selectedOption === correctAnswer;
+                if (isCorrect) {
+                    this.score++;
+                }
+
+                // 3. Provide visual feedback
+                clickedButton.classList.add(isCorrect ? 'correct' : 'incorrect');
+
+                // Always highlight the correct answer
+                optionsContainer.querySelectorAll('.option-btn').forEach(btn => {
+                    if (btn.textContent === correctAnswer) {
+                        // Ensure the correct answer is marked, even if the user got it wrong
+                        if (btn !== clickedButton || !isCorrect) {
+                            btn.classList.add('correct');
+                            btn.classList.remove('incorrect');
+                            btn.classList.remove('bg-gray-100', 'text-gray-700');
+                        }
+                    }
+                });
+
+                // Update score display
+                document.getElementById('score-display').textContent = `Score: ${this.score}`;
+
+                // 4. Show Next button
+                nextBtn.classList.remove('opacity-0', 'pointer-events-none');
+                nextBtn.disabled = false;
+                nextBtn.onclick = () => this.moveToNextQuestion();
+            }
+
+            // Moves to the next question or results
+            moveToNextQuestion() {
+                this.currentQuestionIndex++;
+                this.renderQuestion();
+            }
+
+            // Timer management
+            startTimer(duration) {
+                let timeLeft = duration;
+                const timerBar = document.getElementById('timer-bar');
+
+                const updateTimer = () => {
+                    const percentage = (timeLeft / duration) * 100;
+                    timerBar.style.width = `${percentage}%`;
+
+                    if (percentage <= 33) {
+                        timerBar.style.backgroundColor = 'var(--google-red)';
+                    } else if (percentage <= 66) {
+                        timerBar.style.backgroundColor = 'var(--google-yellow)';
+                    } else {
+                        timerBar.style.backgroundColor = 'var(--google-green)';
+                    }
+
+                    if (timeLeft <= 0) {
+                        this.stopTimer();
+                        this.handleTimeUp();
+                    }
+                    timeLeft--;
+                };
+
+                updateTimer(); // Initial call
+                this.timerInterval = setInterval(updateTimer, 1000);
+            }
+
+            handleTimeUp() {
+                // Trigger handleAnswer with a dummy selection to show results and move on
+                this.handleAnswer(
+                    document.createElement('button'),
+                    'TIME_UP',
+                    this.currentQuestions[this.currentQuestionIndex].a
+                );
+            }
+
+            stopTimer() {
+                if (this.timerInterval) {
+                    clearInterval(this.timerInterval);
+                    this.timerInterval = null;
+                }
+                document.getElementById('timer-bar').style.backgroundColor = 'var(--google-green)'; // Reset color
+                document.getElementById('timer-bar').style.width = '100%'; // Reset width
+            }
+
+            // Saves the score to Firestore
+            async saveScore(totalQuestions) {
+                if (!this.isAuthReady || !this.db) {
+                    console.warn("Firestore not ready. Score not saved to cloud.");
+                    document.getElementById('high-score').textContent = `Score saved locally only (Cloud access required for leaderboard).`;
+                    return;
+                }
+
+                try {
+                    const {
+                        collection,
+                        addDoc,
+                        serverTimestamp,
+                        query,
+                        where,
+                        getDocs,
+                        orderBy,
+                        limit
+                    } = window.firebaseImports;
+
+                    // 1. Check for existing high score for the user/quiz combination (client-side simple check)
+                    const userScoresRef = collection(this.db, `artifacts/${appId}/public/data/quiz_scores`);
+                    const q = query(
+                        userScoresRef,
+                        where('userId', '==', this.userId),
+                        where('quizId', '==', this.currentQuizId),
+                        orderBy('score', 'desc'),
+                        limit(1)
+                    );
+                    const querySnapshot = await getDocs(q);
+
+                    let isNewHighScore = true;
+                    if (!querySnapshot.empty) {
+                        const existingScore = querySnapshot.docs[0].data().score;
+                        if (this.score <= existingScore) {
+                            isNewHighScore = false;
+                        }
+                    }
+
+                    // 2. Save the score if it is a new high score or if no score exists
+                    if (isNewHighScore) {
+                        // Add the new score 
+                        await addDoc(userScoresRef, {
+                            userId: this.userId,
+                            quizId: this.currentQuizId,
+                            score: this.score,
+                            total: totalQuestions,
+                            timestamp: serverTimestamp()
+                        });
+                        document.getElementById('high-score').textContent = `⭐ New Cloud High Score: ${this.score}! ⭐`;
+                    } else {
+                        document.getElementById('high-score').textContent = `Your current score: ${this.score}. Keep trying!`;
+                    }
+
+                } catch (e) {
+                    console.error("Error saving score to cloud: ", e);
+                    document.getElementById('high-score').textContent = `Error saving score to cloud.`;
+                }
+            }
+
+            // Fetches and subscribes to the real-time global leaderboard
+            fetchLeaderboard() {
+                const leaderboardContainer = document.getElementById('leaderboard-container');
+                leaderboardContainer.innerHTML = '<p class="text-gray-500 text-sm">Loading global rankings...</p>';
+
+                if (!this.isAuthReady || !this.db) {
+                    leaderboardContainer.innerHTML = '<p class="text-red-500 text-sm">Leaderboard is offline. Connect to the cloud to view rankings.</p>';
+                    return;
+                }
+
+                const {
+                    collection,
+                    query,
+                    where,
+                    orderBy,
+                    limit,
+                    onSnapshot
+                } = window.firebaseImports;
+
+                // Query for the top 5 scores for the current quiz, ordered by score descending
+                const q = query(
+                    collection(this.db, `artifacts/${appId}/public/data/quiz_scores`),
+                    where('quizId', '==', this.currentQuizId),
+                    orderBy('score', 'desc'),
+                    orderBy('timestamp', 'asc'), // Tie-breaker: earlier submission wins
+                    limit(5)
+                );
+
+                // Setup real-time listener
+                onSnapshot(q, (snapshot) => {
+                    const scores = [];
+                    snapshot.forEach(doc => {
+                        scores.push({
+                            id: doc.id,
+                            ...doc.data()
+                        });
+                    });
+                    this.renderLeaderboard(scores);
+                }, (error) => {
+                    console.error("Error listening to leaderboard: ", error);
+                    leaderboardContainer.innerHTML = '<p class="text-red-500 text-sm">Error loading leaderboard data.</p>';
+                });
+            }
+
+            // Renders the leaderboard data to the UI
+            renderLeaderboard(scores) {
+                const leaderboardContainer = document.getElementById('leaderboard-container');
+                leaderboardContainer.innerHTML = ''; // Clear existing scores
+
+                if (scores.length === 0) {
+                    leaderboardContainer.innerHTML = '<p class="text-gray-500 text-sm">Be the first to score! No records yet.</p>';
+                    return;
+                }
+
+                scores.forEach((scoreData, index) => {
+                    const item = document.createElement('div');
+                    const isCurrentUser = scoreData.userId === this.userId;
+
+                    // Use custom class for current user
+                    item.classList.add('flex', 'justify-between', 'items-center', 'p-3', 'rounded-xl', 'font-mono', 'transition-all', 'shadow-md', 'hover:shadow-lg');
+
+                    if (isCurrentUser) {
+                        item.classList.add('leaderboard-item-current');
+                    } else {
+                        item.classList.add('bg-gray-50', 'text-gray-700', 'border', 'border-gray-200');
+                    }
+
+                    const rank = index + 1;
+                    const rankEmoji = rank === 1 ? '🥇' : (rank === 2 ? '🥈' : (rank === 3 ? '🥉' : `<span class="text-gray-500">${rank}.</span>`));
+
+                    // Display user ID as a shortened, identifiable name
+                    const displayId = isCurrentUser ? 'You (Current User)' : `${scoreData.userId.substring(0, 4)}...`;
+
+                    item.innerHTML = `
+                        <span class="font-extrabold text-xl w-1/6 text-left">${rankEmoji}</span>
+                        <span class="w-3/6 truncate text-sm font-semibold text-gray-800">${displayId}</span>
+                        <span class="font-extrabold text-indigo-600 text-xl w-2/6 text-right">${scoreData.score}/${scoreData.total}</span>
+                    `;
+                    leaderboardContainer.appendChild(item);
+                });
+            }
+
+            // Shows the final results screen
+            async showResults() {
+                this.stopTimer();
+                const total = this.currentQuestions.length;
+                const percentage = (this.score / total) * 100;
+
+                document.getElementById('final-score').textContent = `You scored ${this.score} out of ${total} (${Math.round(percentage)}%)!`;
+
+                // Initiate saving score and fetching the leaderboard immediately
+                await this.saveScore(total);
+                this.fetchLeaderboard();
+
+                this.showScreen('results');
+            }
+
+            // Restart the current quiz
+            restartQuiz() {
+                this.startQuiz(this.currentQuizId);
+            }
+
+            // Initializes the application by rendering the home screen INSTANTLY
+            init() {
+                this.renderCategories();
+                this.showScreen('home');
+            }
+
+            // Renders all available categories on the home screen
+            renderCategories() {
+                const grid = document.getElementById('category-grid');
+                grid.innerHTML = ''; // Clear previous grid
+
+                Object.entries(this.QUIZ_DATA_COLLECTION).forEach(([id, quiz]) => {
+                    const totalQuestions = quiz.questions.length;
+                    const card = document.createElement('div');
+                    card.classList.add('category-item', 'p-5', 'bg-white', 'border', 'border-gray-100', 'rounded-xl', 'shadow-xl');
+                    card.onclick = () => this.startQuiz(id);
+
+                    const title = document.createElement('h3');
+                    title.classList.add('text-xl', 'font-extrabold', 'text-gray-800', 'mb-2');
+                    title.innerHTML = `${quiz.icon} ${quiz.title}`;
+
+                    const desc = document.createElement('p');
+                    desc.classList.add('text-sm', 'text-gray-600', 'mb-4');
+                    desc.textContent = quiz.description;
+
+                    const count = document.createElement('span');
+                    count.classList.add('inline-block', 'bg-indigo-100', 'text-indigo-700', 'text-xs', 'font-bold', 'px-3', 'py-1', 'rounded-full', 'shadow-sm');
+                    count.textContent = `${totalQuestions} Questions`;
+
+                    card.appendChild(title);
+                    card.appendChild(desc);
+                    card.appendChild(count);
+                    grid.appendChild(card);
+                });
+            }
+        }
+
+        // 3. INITIALIZATION
+        window.app = new QuizApp(QUIZ_COLLECTION);
+
+        // 1. Render UI immediately for instant load experience.
+        window.app.init();
+
+        // 2. Start Firebase connection in the background.
+        // This is necessary because the script module might load after window.app is defined.
+        if (window.firebaseImports) {
+            window.app.initFirebase();
+        } else {
+            // Fallback: If modules aren't instantly defined, retry the init call shortly after.
+            // This is the best effort for immediate background initialization.
+            setTimeout(() => window.app.initFirebase(), 0);
+        }
+    </script>
+
+</body>
+
+</html>
